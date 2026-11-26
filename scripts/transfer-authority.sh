@@ -17,11 +17,14 @@
 #   MULTISIG_PKS="<pk1>" MULTISIG_WEIGHTS="1" MULTISIG_THRESHOLD=1 NETWORK=testnet MULTISIG_ADDRESS=0x… \
 #     bash scripts/transfer-authority.sh [--merchant 0x…]...
 #   DRY_RUN=0 … (the same) to execute.
+# Stop on any error, unset variable or failed pipe stage, and run from the repository root so deployments.json is found.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# warn <message...>: a line on stderr (errors and refusals; progress goes to stdout).
 warn() { printf '%s\n' "$*" >&2; }
 command -v jq > /dev/null || { warn "jq is required"; exit 2; }
 
+# Defaults are the safe ones: testnet, and a dry run unless DRY_RUN=0 is given.
 NETWORK="${NETWORK:-testnet}"
 DRY_RUN="${DRY_RUN:-1}"
 MERCHANTS=()
@@ -34,6 +37,7 @@ done
 MULTISIG_ADDRESS="${MULTISIG_ADDRESS:?set MULTISIG_ADDRESS}"
 [[ "$MULTISIG_ADDRESS" =~ ^0x[0-9a-fA-F]{64}$ ]] || { warn "MULTISIG_ADDRESS must be 0x + 64 hex"; exit 2; }
 
+# rec <jq filter>: a value from deployments.json (the committed record), so no object id is ever guessed.
 rec() { jq -r --arg n "$NETWORK" "$1" deployments.json; }
 PACKAGE_ID="$(rec ".[\$n].packageId // empty")"
 ADMIN_CAP="$(rec ".[\$n].platformAdminCap // empty")"
@@ -47,6 +51,7 @@ if [[ -n "$want" ]]; then
   [[ "$chain" == "$want" ]] || { warn "chain identifier ${chain:-unknown} is not $NETWORK"; exit 2; }
 fi
 ACTIVE="$(sui client active-address)"
+# long_addr <0x...>: the address lower-cased and zero-padded to 64 hex digits, so two spellings of one address compare equal.
 long_addr() { local h="${1#0x}"; printf '0x%064s' "${h,,}" | tr ' ' 0; }
 if [[ "$NETWORK" == mainnet ]]; then
   [[ "${MAINNET_CONFIRM:-}" == 1 ]] || { warn "mainnet: set MAINNET_CONFIRM=1"; exit 2; }
@@ -61,7 +66,8 @@ DERIVED="$(sui keytool multi-sig-address --pks "${PKS[@]}" --weights "${WEIGHTS[
   || { warn "MULTISIG_ADDRESS is not the multisig of those keys, weights and threshold (that is ${DERIVED:-unknown}); nothing sent"; exit 1; }
 
 PKG="$(long_addr "$PACKAGE_ID")"
-# verify <id> <label> <type> [<merchant id the cap must name>]
+# verify <id> <label> <type> [<merchant id the cap must name>]: abort unless the object exists, has exactly this type, is owned by the active address and (for a
+# MerchantCap) names the merchant it is recorded for.
 verify() {
   local json typ owner named
   json="$(sui client object "$1" --json 2> /dev/null)" || { warn "cannot read $2 ($1)"; exit 1; }
@@ -76,6 +82,7 @@ verify() {
   echo "OK    $2 $1"
 }
 
+# The transfer plan: the PlatformAdminCap, then the MerchantCap of each merchant named with --merchant.
 IDS=("$ADMIN_CAP"); LABELS=("PlatformAdminCap")
 verify "$ADMIN_CAP" PlatformAdminCap "${PKG}::chain_payments::PlatformAdminCap"
 for m in "${MERCHANTS[@]}"; do

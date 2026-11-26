@@ -1,5 +1,11 @@
+# Files this repository never tracks: build output, the test tracer's output, dependencies, backups and the coverage map.
+
+# Sui build artefacts
 build/
+# The test tracer's output
 traces/
 node_modules/
+# Backups the scripts or an editor leave behind
 *.bak
+# The coverage map `sui move test --coverage` writes
 .coverage_map.mvcov

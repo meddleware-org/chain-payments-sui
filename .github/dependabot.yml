@@ -1,5 +1,8 @@
+# Dependabot: weekly updates for the GitHub Actions. The fleet policy is D41 (grouped weekly updates, merged after CI) and D12 (Actions pinned by commit SHA), both in
+# the workspace's docs/audit/LENS_GROUNDING_LOG.md.
 # Pinned GitHub Action SHAs stay current (the package has no npm or Cargo dependencies; the Sui framework revision is
 # Move.lock's and moves with the CLI pin in move-ci.yml).
+# One pull request a week moves every Action pin together (D41).
 version: 2
 updates:
   - package-ecosystem: github-actions

@@ -1,3 +1,5 @@
+# Move CI: the Move build with lints as errors, the Move tests with a 100 % coverage gate, a check that the quote vectors equal the service's copy, shellcheck of the
+# operations scripts, and a check that the vector files are what the generator writes. It runs on every push to main and every pull request.
 name: Move CI
 
 on:
@@ -8,20 +10,25 @@ on:
   # The release workflow runs the same checks on the tagged commit.
   workflow_call:
 
+# Read-only: CI needs nothing but the checkout.
 permissions:
   contents: read
 
+# No tool may phone home from CI (the fleet's privacy rule).
 env:
   DO_NOT_TRACK: "1"
 
 jobs:
+  # Build and test the Move package with the pinned Sui CLI.
   test:
     name: Move tests
     runs-on: ubuntu-latest
 
     steps:
+      # Actions are pinned by full commit SHA with the version in a comment (D12).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # suiup is the Sui toolchain installer. Its release archive is verified against a pinned SHA-256 before it is unpacked.
       - name: Install suiup
         run: |
           curl -fsSLo /tmp/suiup.tgz "https://github.com/MystenLabs/suiup/releases/download/v0.0.14/suiup-Linux-musl-x86_64.tar.gz"
@@ -37,6 +44,7 @@ jobs:
           suiup install sui@testnet-v1.81.0
           suiup switch sui@testnet-v1.81.0
 
+      # Fails if the installed binary is not the one whose checksum is pinned here.
       - name: Verify Sui version and binary checksum
         run: |
           sui --version
@@ -49,9 +57,11 @@ jobs:
         run: |
           curl -fsSL "https://raw.githubusercontent.com/meddleware-org/chain-payments-service/main/fixtures/quote-vectors.json" -o /tmp/service-vectors.json
           cmp /tmp/service-vectors.json tests/vectors.json
+      # The Move linter is on and any warning fails the build.
       - name: Build (lints on, warnings are errors)
         run: sui move build --build-env testnet --lint --warnings-are-errors
 
+      # The tests run with coverage, and the job fails if any module's coverage is below 100 %.
       - name: Test with coverage (every module at 100%)
         run: |
           sui move test --build-env testnet --coverage
@@ -59,6 +69,7 @@ jobs:
           grep -q "% Module coverage:" "$RUNNER_TEMP/coverage.txt"
           awk '/% Module coverage:/ { if ($NF + 0 < 100) bad = 1 } END { exit bad }' "$RUNNER_TEMP/coverage.txt"
 
+  # The publish, transfer and multisig scripts move real assets, so they are linted on every push.
   shellcheck:
     name: shellcheck (ops scripts)
     runs-on: ubuntu-latest
@@ -68,6 +79,7 @@ jobs:
       - name: shellcheck
         run: shellcheck -x -P SCRIPTDIR scripts/*.sh
 
+  # The vector files are generated (scripts/gen-test-vectors.py); a hand edit, or a change to the generator without regenerating, fails here.
   vectors:
     name: Quote vectors are current
     runs-on: ubuntu-latest

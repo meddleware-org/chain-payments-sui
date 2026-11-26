@@ -2,6 +2,8 @@
 
 ## Unreleased (tooling and tests; no package change)
 
+- Documentation: every file is annotated line by line and has a header (every declaration of the module, its tests and the generated vector module has a doc comment; the generator writes the vector module's comments); `CONTRIBUTING.md` added; README Development section; CLAUDE.md Gotchas and Related. The README says the platform fee comes out of the quoted amount. The compiled package module is byte-identical.
+
 - `CUSTODY.md`, `scripts/transfer-authority.sh` (PlatformAdminCap and chosen MerchantCaps to a verified multisig) and
   `scripts/multisig-address.sh`; rehearsed on testnet with a multisig-signed admin call.
 - Ten negative quote vectors (`negative` in tests/vectors.json): the basic quote's signature with each field changed, and

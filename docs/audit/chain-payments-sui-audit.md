@@ -8,6 +8,9 @@
 **Project type:** Move package (+ on-chain operations script)
 **Template:** AUDIT_TEMPLATE.md (2026-11-01) + AUDIT_TEMPLATE_SUI.md (2026-09-28) + AUDIT_TEMPLATE_OPS.md (2026-10-08) +
   AUDIT_TEMPLATE_SUI_CLIENT.md (2026-10-08, applied only to the `publish.sh` PTBs and their output parsing)
+  - **Added 2026-11-26 (Part B documentation pass):** AUDIT_TEMPLATE_DOCS.md (2026-11-20); AUDIT_TEMPLATE_RFC.md (2026-11-19), partial: ed25519, BCS, JSON and the test-vector contract;
+    AUDIT_TEMPLATE_IOP.md (2026-11-19), partial: the quote message as an open contract, versioning, the toolchain dependencies; AUDIT_TEMPLATE_PRIV.md (2026-11-20), partial: opaque references,
+    public chain data.
 **Package:** `chain_payments` `Move.toml` 0.0.1; edition 2024; framework rev `83f11dc85d5695a57894329b005b78d75f9bb059`
   (`Move.lock`, testnet); no other dependency
 **Deployment status:**
@@ -27,12 +30,31 @@ recipient, recipient `0xa991…864a`):
 - `0x30b6d544652d35d4a481fa7e45adf8e514b9ae1596377e837b6fdf36d967dae8` — the throwaway TEST merchant (quote key = the public
   test key, seed `0x01`×32); accepts SUI at 1 MIST; 3 used nonces and 2 ledger entries from the live checks (F17).
 
+*(Current, 2026-11-26, F20: the table above describes the first package, `0x5f67…bc14`, which was **superseded** on 2026-11-17 by a fresh package. Per `deployments.json` and `Published.toml` (committed
+records; not re-read on-chain in this pass): the testnet package is `0x610cf31fa9455893f1d0d139e6aa6ca4559a9f2acf07391c0d47c4e86a9c6af2` (published 2026-11-17T14:19:18Z, version 1, toolchain 1.81.0,
+`previousPackageId` `0x5f67…`), its UpgradeCap was burned (`immutable: true`, burn digest `AXBAZtAH…kP`), its shared `PlatformConfig` is `0x7e3b9a5c…6106`, and the `PlatformAdminCap` and the test merchant's cap
+are held by the custody multisig `0x9d909846…5151`. Merchants are `0x1015d740…d814` (Link in Bio) and `0xd92a3ce2…d5e5` (the throwaway test merchant). `chain-payments-client` pins this package id.
+The repository has no tags and no npm package; no open Dependabot pull request.)*
+
 **Review date:** 2026-11-17
 **Reviewer:** Internal review
 **Severity ceiling:** High — `pay<T>` moves the payer's coin on every purchase and the quote signature is the only price
   authority, so a signature, coin-type or accounting flaw would misprice or misroute every payment of every merchant. Realised
   ceiling at this pass: **Medium** (F5, the unwatched recipient timelock, DEFERRED).
 **Status:** first-pass baseline
+
+**Front matter (DOCS, RFC, IOP and PRIV lenses, added 2026-11-26):**
+
+| Field | Value |
+| --- | --- |
+| Documentation status | ledger (workspace `docs/audit/DOCS_LEDGER.tsv`): 24 tracked files, 22 done (20 measured against the thresholds), 2 excluded (the lockfile and `LICENSE`), 0 pending, 0 fu (2026-11-26 pass) |
+| Required documents | README, CHANGELOG, SECURITY, CONTRIBUTING (added 2026-11-26), LICENSE (0BSD), CLAUDE.md, AGENTS.md, CUSTODY.md: all present |
+| Doc lints | `check-docs.mjs` (workspace) is the gate; the Move compiler has no missing-docs lint, so every `///` is checked there. A documentation pass must leave `chain_payments.mv` byte-identical (CLAUDE.md, Gotchas) |
+| Standards spoken | Ed25519 (RFC 8032) — verifies the quote signature with `sui::ed25519`; BCS (the Move binary encoding) — the quote message and the object and event layouts; JSON (RFC 8259) — `tests/vectors.json` and `deployments.json`; TOML — `Move.toml` and `Published.toml` (written by Sui); semantic versioning — the changelog's releases; SPDX `0BSD`. The quote message (`chain-payments:quote:v1` followed by the BCS of each field) is Meddleware's own, specified in the README and pinned by shared vectors. Sui's multisig and `0x2::package::make_immutable` are Sui-specific, not standards |
+| Deviations | none |
+| Drafts relied on | none |
+| Data a person can take away | none held by the package. Payments and ledger entries are on-chain objects and events, readable by anyone |
+| Personal data | none by design: the subscription reference is the merchant's own opaque identifier, never personal data (module header). Events carry wallet addresses (`payer`) and the merchant's recipient, which are public chain data; the legal register's question on wallet addresses (H4) applies |
 
 **CLI tools:** sui **1.81.0** (`suiup` 0.0.14 sha256-pinned and the installed `sui` binary sha256-checked in `move-ci.yml`),
   equal to `Published.toml` `toolchain-version = "1.81.0"`; `publish.sh` now hard-fails on a major.minor mismatch (F13).
@@ -83,7 +105,7 @@ guarantees hold and are tested:
    `CUSTODY.md` and no custody tooling (FU-0120, FU-0103; OQ3).
 3. **F19 (Low)** — the shared vectors have no negative cases (FU-0128).
 
-**Dispositions (19 findings):** RESOLVED 6 · MITIGATED 1 · ADJUDICATED 3 · DEFERRED 3 · Positive 6.
+**Dispositions (20 findings, as of 2026-11-26):** RESOLVED 7 (adds F20) · MITIGATED 1 · ADJUDICATED 3 · DEFERRED 3 · Positive 6.
 **Counts by severity:** Medium 1 · Low 9 · Info 3 · Positive 6.
 
 **Posture:** a small, carefully bounded contract. The trust boundary with the service is explicit and tested byte for byte.
@@ -430,6 +452,28 @@ signature are not shared vectors that both sides consume. The service's copy als
 another value. Assert them in `pay` (expect `EBadSignature`) and in the service (message differs). Make the service's CI
 compare its fixture with this repo's file at the pinned commit. Tracked in FU-0128.
 
+### Part B documentation pass (2026-11-26)
+
+Scope: every tracked file read against the workspace's `docs/operations/DOCUMENTATION_STANDARD.md` and annotated (Part B Phase 1, the eighteenth repository, the fourth and last of the Move packages); the DOCS,
+RFC, IOP and PRIV lenses applied for the first time. Before and after editing: `sui move build --build-env testnet --lint --warnings-are-errors`, `sui move test --build-env testnet --coverage` (47 passed,
+module coverage 100.00 %), shellcheck (`-x -P SCRIPTDIR`) and the vector regeneration (`python3 -I scripts/gen-test-vectors.py`, then `git diff --exit-code tests/`) passed. **The package module is byte-identical**
+(`chain_payments.mv` sha256 `2c6d6b28…bf5e` before and after, as is `vectors.mv`); the test module's `.mv` hash changed, which is expected and benign: Move encodes the source line of a bare `assert!` in its
+abort code, so adding documentation lines to `tests/chain_payments_tests.move` moves those constants (the tests still pass and the package is untouched). `tests/vectors.json` is byte-identical;
+`tests/vectors.move` gained doc comments, written by the generator. The diff of every other file is comment-only once full-line comments are removed, except the documents. No defect was found in the code.
+
+### F20 — Documentation drift found by the documentation pass
+**Severity:** Low   **Disposition:** RESOLVED (2026-11-26, unreleased)
+**Where:** this audit's deployment status, `README.md`, `CLAUDE.md`, `sources/chain_payments.move` (two doc comments).
+**Issue:** (1) the audit's deployment status named the superseded package `0x5f67…bc14` as the live one, with its old merchants, and its scope gave 39 tests; the live package is `0x610cf31f…6af2` with its
+UpgradeCap burned and custody with the multisig (current note above), and there are 47 tests; (2) the README's first bullet said `pay<T>` sends the quoted amount to the merchant, and the module header and
+the doc of `pay` said "for the recipient" / "goes to the merchant's recipient", although the platform fee (0.2 % by default) comes out of that amount first (the README's own Platform fee section and the code
+say so); (3) CLAUDE.md's commands omitted `--build-env testnet` (CI uses it) and it had no Gotchas or Related section; (4) there was no `CONTRIBUTING.md` and no README Development section; (5) 65 declarations
+of the module (the 22 error constants, the event structs and the read and governance functions), 55 of its tests, the generated vector module (11) and 5 shell functions had no doc comment, the test module no
+header, and the generator no usage contract.
+**Impact:** none on the on-chain code, which is immutable. A reader of the README or the module header would think the recipient receives the whole quoted amount.
+**Remediation / evidence:** the facts are checked against `Published.toml`, `deployments.json`, the source and its tests; the two doc comments and the README now say the fee comes out of the amount; every
+declaration is documented. The module's compiled code is unchanged, so nothing needs a new package; the comment changes exist only in the repository (the published package carries no comments).
+
 ## Section A — Invariant verification matrix
 
 | # | Invariant | Enforced at | Proven by | Status |
@@ -579,6 +623,53 @@ No other module, so no cross-module code reuse.
 The README's *Scripts* section links both `publish.sh` modes with their guards and recovery (F14). There is no dry run:
 neither mode is a custody step. The custody scripts that will need a dry run are FU-0120.
 
+### B.DOCS-1 Ledger state
+
+24 tracked files: 22 done (20 measured against the thresholds), 2 excluded (lockfile, licence text), 0 pending, 0 `fu:` rows (2026-11-26, commit recorded in the ledger). Gate: `node scripts/check-docs.mjs --report chain-payments-sui` gives 20 measured, 20 meeting the standard, header 100 %, declaration docs 100 %, comment ratio 0.25, no TODOs, no broken links.
+
+### B.DOCS-2 Commands run
+
+Every command in the README's Development section, CLAUDE.md's Commands section and CONTRIBUTING.md was run on 2026-11-26 and gave what the documents say: the lint-as-error build, `sui move test` (47 passed)
+with `--coverage` and `sui move coverage summary` (100.00 %), the vector regeneration with `git diff --exit-code tests/`, and shellcheck.
+
+### B.DOCS-3 Generated documentation
+
+`tests/vectors.json` and `tests/vectors.move` are generated by `scripts/gen-test-vectors.py` (a fixed TEST key; ed25519 is deterministic) and checked by CI; the generator writes the vector module's doc comments.
+`docs/INTEROP.md` is not present (the package's interface is the Move ABI and the quote message, documented in the README and the module header). `Published.toml` is written by Sui and `deployments.json`
+by `scripts/publish.sh`; neither is edited by hand.
+
+### B.RFC-1 Standards inventory
+
+| Interface | Standard (and version) | Role | Where | Conformance evidence | Deviation |
+| --- | --- | --- | --- | --- | --- |
+| Quote signature | Ed25519 (RFC 8032), through `sui::ed25519` | consumes | `pay` | `tests/vectors.json` (positive and negative vectors), `every_negative_vector_fails_verification` | — |
+| Quote message and layouts | BCS (the Move binary encoding) | produces | `quote_message` | `message_matches_the_vectors` and the service's `quote::tests` against the same vectors | the domain tag and field order are ours |
+| Vector files | JSON (RFC 8259) | produces | `tests/vectors.json` | CI regenerates and compares; CI also compares the service's copy | — |
+| Deployment record | JSON (RFC 8259) | produces | `scripts/publish.sh` (`jq`) | the clients read it | — |
+| Package manifest | TOML | consumes and produces | `Move.toml`, `Published.toml` | the Move build | — |
+| Provenance | the package's publish transaction and the burned UpgradeCap | produces | `scripts/publish.sh` | `object_state` verifies the cap is gone before the burn is recorded | — |
+
+### B.IOP-1 Export and exit drill
+
+Not applicable: the package holds no data of its own beyond what is on chain. The quote message and the `pay<T>` ABI are public, so any other service can sign compatible quotes and any other client can build the
+payment; a successor can publish the same source (0BSD) as a fresh package, which is how every release works (README, Releases).
+
+### B.IOP-2 Exit register entries
+
+GitHub Actions (CI) and the Sui toolchain (the CLI and `suiup`, pinned by sha256 in `move-ci.yml`); the vector check also reads the service's copy of the vectors from raw.githubusercontent.com. At run time the chain
+is the only dependency; there is no Meddleware service to leave.
+
+### B.IOP-3 API stability
+
+The public API is the module's `public` functions, events and abort codes, and the quote message. A published package is immutable (the UpgradeCap is burned) and a change of meaning is a fresh package with a new
+domain tag, announced in `CHANGELOG.md` and coordinated with the service and `chain-payments-client` (README, Releases; CLAUDE.md, Invariants).
+
+### B.PRIV-1 / B.PRIV-2 / B.PRIV-3 Privacy inventories
+
+Personal data: none held by the package. The subscription reference and the session are opaque identifiers the merchant chooses, never personal data (module header). `Paid` carries the payer's address, which is
+public chain data and cannot be erased; the legal register's question on wallet addresses and erasure (H4) applies. Nothing is stored in a browser or on disk by the package, and there is no analytics or logging.
+Recorded 2026-11-26.
+
 ## Section C — Test-coverage & hermetic/live split
 
 ### C.1 Coverage grade — A (39/39 on sui 1.81.0; 100.00% module coverage)
@@ -664,6 +755,21 @@ neither mode is a custody step. The custody scripts that will need a dry run are
   ids (holds, F13) · ids and recovery commands printed (holds) · ids recorded (holds; published-at = original-id until an
   upgrade) · no mainnet keys in CI (holds) · no real-chain CI jobs (holds) · global CLI state untouched (holds).
 
+**Lens baselines (DOCS, RFC, IOP, PRIV), first recorded 2026-11-26:**
+
+| ID | Holds? | Evidence |
+| --- | --- | --- |
+| DOCS-M1 | yes (all documents; 0BSD; CHANGELOG with an Unreleased section) | B.DOCS-1 |
+| DOCS-M2 | yes (every file's header and every declaration documented; ledger rows done; the package module byte-identical) | `check-docs.mjs --report chain-payments-sui` |
+| DOCS-M3 | yes (the test-bytecode caveat, the generated vectors, the burned UpgradeCap and the version numbers are in CLAUDE.md) | CLAUDE.md |
+| DOCS-M4 | yes (commands run, links resolve, ids exist) | B.DOCS-2 |
+| DOCS-M5 | yes (no TODO, FIXME, XXX or HACK) | `check-docs.mjs` |
+| DOCS-M6 | yes (CLAUDE.md, README and the module's docs verified against the code, F20; AGENTS.md points to CLAUDE.md) | this pass |
+| DOCS-M7 | yes (no secrets or private data; the ids are public chain ids) | inspection |
+| RFC-M1 to RFC-M7 | yes where they apply (B.RFC-1); M5 is the hosts', not a package's | B.RFC-1 |
+| IOP-M3, IOP-M5 | yes (B.IOP-3; no data, no ads, no tracking); IOP-M1, M2, M4, M6, M7: not applicable (no data, no service) | B.IOP-1 to 3 |
+| PRIV-M1 to PRIV-M8 | yes for the package; the payer address on chain is public and noted for the legal register | B.PRIV |
+
 ## Implementation suggestions (SHOULD / MAY)
 
 - SHOULD run `publish.sh localnet` and `--create-merchant` against `sui start` once, and record it in C.2.
@@ -720,6 +826,13 @@ fixed part. This was reviewed against the Move lens:
   - deferred F2, F5 and F19 to FU-0120, FU-0122 and FU-0128, and the next upgrade to FU-0121;
   - opened OQ1–OQ3.
 
+- 2026-11-26 — Part B documentation pass and first application of the DOCS, RFC, IOP and PRIV lenses (above, "Part B documentation pass"). Baseline before editing: the lint-as-error build, 47 tests with
+  coverage 100.00 %, shellcheck and the vector regeneration; the bytecode hashes recorded. Every tracked file annotated to the documentation standard (headers; a doc comment on every declaration of the module,
+  its tests, the generated vector module and the generator; a reason beside each statement group); `CONTRIBUTING.md` added; README Development section; CLAUDE.md Gotchas and Related. Found and fixed **F20**
+  (documentation drift: the audit named the superseded package as live; the README, the module header and `pay`'s doc said the recipient gets the whole amount). The package module is byte-identical; the test
+  module's hash moves with its line numbers (bare `assert!`). Re-run after editing: the same commands, all passing. Not re-read on-chain: the deployment facts come from the committed records. No defect found
+  in the code. Counts: F1 to F20.
+
 ## Pre-save consistency checklist (this pass)
 
 - [x] Section A ↔ findings (I6 notes the source-only fix; I12 points at F5)
@@ -731,3 +844,5 @@ fixed part. This was reviewed against the Move lens:
 - [x] Executive summary matches the current dispositions
 - [x] Counts re-measured (39 tests, 100%; testnet objects read 2026-11-17)
 - [x] Re-verification log entry
+- [x] 2026-11-26: Template line cites DOCS, RFC, IOP and PRIV with their registry dates; their front-matter fields, Section B subsections and MUST rows added; F20 recorded in the findings and the log;
+  the counts line (20 findings) and the deployment status current.

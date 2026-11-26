@@ -3,7 +3,7 @@
 Exact, quoted crypto payments on Sui for any merchant, with an optional prepaid-period ledger.
 
 - **One exact price.** A merchant's service signs a short-lived quote (ed25519) for an exact amount of one coin type. `pay<T>`
-  checks it, sends exactly that amount to the merchant and returns the change to the payer **in the same transaction**.
+  checks it, takes exactly that amount (a small platform fee out of it, the rest to the merchant) and returns the change to the payer **in the same transaction**.
 - **Any coin type** the merchant accepts (SUI, USDC, …), each with an on-chain minimum per unit that bounds what a leaked quote
   key could sell for.
 - **Prepaid periods.** A quote may extend an opaque subscription reference by `units × period_ms`; anyone may pay for any
@@ -74,5 +74,19 @@ the most a leaked quote key could undersell by. Set it below the lowest price yo
 
 Re-set it (`set_accepted`, which emits `AcceptedChanged`) when the price moves far enough that the service's quotes come
 near it.
+
+## Development
+
+The checks CI runs on every push (`.github/workflows/move-ci.yml`), with the Sui CLI pinned to 1.81.0 there:
+
+```bash
+sui move build --build-env testnet --lint --warnings-are-errors   # the build, with the Move linter on; a warning fails it
+sui move test --build-env testnet --coverage                       # 47 unit tests; CI requires every module at 100 % coverage
+sui move coverage summary                                          # the coverage figures the gate reads
+python3 -I scripts/gen-test-vectors.py && git diff --exit-code tests/   # the vector files must be what the generator writes
+shellcheck -x -P SCRIPTDIR scripts/*.sh                             # the lint CI runs on the shell scripts
+```
+
+How to propose a change: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Licence: [0BSD](LICENSE).

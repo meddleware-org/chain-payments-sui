@@ -1,10 +1,18 @@
+# The Move package manifest for chain_payments: exact, quoted payments to a merchant on Sui, with an optional prepaid-period ledger (sources/chain_payments.move).
+# Build and test with `sui move build --build-env testnet` and `sui move test --build-env testnet` (the CI commands are in .github/workflows/move-ci.yml).
 [package]
+# The Move language edition: 2024.
 edition = "2024"
+# The package name; the module is `chain_payments::chain_payments` and the address is assigned when the package is published.
 name = "chain_payments"
+# The Move package version (the on-chain `VERSION` constant in the module is separate).
 version = "0.0.1"
+# The licence, as everywhere in this project.
 license = "0BSD"
 # No `published-at`: publications are recorded in Published.toml (Sui >= 1.80) and deployments.json.
 
+# Empty: the Sui framework is an implicit dependency (the build reports it as INCLUDING DEPENDENCY).
 [dependencies]
 
+# Empty: no named addresses are declared.
 [addresses]

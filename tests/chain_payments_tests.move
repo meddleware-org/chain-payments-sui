@@ -1,4 +1,10 @@
+// Unit tests for `chain_payments::chain_payments` (47 tests), run with `sui move test --build-env testnet`; CI also requires 100 % module coverage.
+//
+// Layout: a `setup` that creates the merchant first (its object id is the one the shared quote vectors were signed for, `tests/vectors.move`), then the
+// payment tests (exact amounts, change, the fee split, replay, expiry, signature, minimums, ledger limits, identifiers), the governance tests (recipient delay,
+// key rotation, limits, pause, caps, versions), nonce pruning, the platform fee and the negative vectors. Every abort is asserted by its named constant.
 #[test_only]
+/// Unit tests of the payment contract.
 module chain_payments::chain_payments_tests;
 
 use chain_payments::chain_payments::{Self, Merchant, MerchantCap, PlatformConfig, PlatformAdminCap};
@@ -8,15 +14,21 @@ use sui::coin::{Self, Coin};
 use sui::sui::SUI;
 use sui::test_scenario::{Self as ts, Scenario};
 
+/// The merchant creator and `MerchantCap` holder, and (as the publisher in `init`) the platform treasury and `PlatformAdminCap` holder.
 const OWNER: address = @0xA;
+/// The merchant's recipient at creation.
 const RECIPIENT: address = @0xB;
+/// The account that pays quotes.
 const PAYER: address = @0xC;
+/// A second account: a gift payer, or a proposed new recipient.
 const FRIEND: address = @0xD;
+/// One average month in milliseconds (365.25 / 12 days), the period the vectors were signed with.
 const MONTH_MS: u64 = 2_629_800_000;
 
+/// A coin type the merchant does not accept.
 public struct OTHER has drop {}
 
-/// Creates the merchant (the first object of 0xA: the id the vectors were signed for), accepts SUI at 1000 per unit.
+/// Creates the merchant (the first object of 0xA: the id the vectors were signed for), accepts SUI at 1000 per unit, then runs `init` (so the platform config exists) and sets the clock to 1000 ms.
 fun setup(): (Scenario, Clock) {
     let mut s = ts::begin(OWNER);
     let cap = chain_payments::create_merchant(RECIPIENT, vectors::public_key(), 12, 24 * MONTH_MS, s.ctx());
@@ -36,10 +48,12 @@ fun setup(): (Scenario, Clock) {
     (s, clock)
 }
 
+/// A SUI coin of the given value, minted for the test.
 fun coin(s: &mut Scenario, value: u64): Coin<SUI> {
     coin::mint_for_testing<SUI>(value, s.ctx())
 }
 
+/// Pays the `basic` vector (5000 for 2 units, reference `acct1`, nonce `n1`) with a coin of `value`, taking the shared merchant and platform config.
 fun pay_basic(s: &mut Scenario, clock: &Clock, value: u64) {
     let c = coin(s, value);
     let mut m = s.take_shared<Merchant>();
@@ -50,6 +64,7 @@ fun pay_basic(s: &mut Scenario, clock: &Clock, value: u64) {
 }
 
 #[test]
+/// `quote_message` produces, byte for byte, the messages the Chain Payments service signs (the four shared positive vectors).
 fun message_matches_the_vectors() {
     let (s, clock) = setup();
     let msg = chain_payments::quote_message(
@@ -70,6 +85,7 @@ fun message_matches_the_vectors() {
 }
 
 #[test]
+/// Paying with a larger coin takes exactly the quoted amount (the 0.2 % platform fee to the treasury, the rest to the recipient) and returns the change to the payer.
 fun pays_exactly_and_returns_the_change() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -96,6 +112,7 @@ fun pays_exactly_and_returns_the_change() {
 }
 
 #[test]
+/// Paying with exactly the quoted amount leaves the payer no change coin.
 fun exact_payment_leaves_no_change_coin() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -107,6 +124,7 @@ fun exact_payment_leaves_no_change_coin() {
 }
 
 #[test]
+/// A second account may pay for the same subscription reference, and the paid-until time adds up (a gift extends the same ledger entry).
 fun anyone_may_pay_for_a_reference_and_periods_add_up() {
     let (mut s, mut clock) = setup();
     s.next_tx(PAYER);
@@ -128,6 +146,7 @@ fun anyone_may_pay_for_a_reference_and_periods_add_up() {
 }
 
 #[test]
+/// A payment with no subscription reference and no period writes no ledger entry.
 fun a_one_off_payment_extends_no_ledger() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -145,6 +164,7 @@ fun a_one_off_payment_extends_no_ledger() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::ENonceUsed)]
+/// The same quote cannot be paid twice. Aborts `ENonceUsed`.
 fun a_quote_cannot_be_used_twice() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -155,6 +175,7 @@ fun a_quote_cannot_be_used_twice() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EQuoteExpired)]
+/// A quote at or past its expiry is refused. Aborts `EQuoteExpired`.
 fun an_expired_quote_is_refused() {
     let (mut s, mut clock) = setup();
     clock.set_for_testing(61_000);
@@ -164,6 +185,7 @@ fun an_expired_quote_is_refused() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EQuoteTooLong)]
+/// A quote valid for longer than the ceiling is refused, even though it is signed. Aborts `EQuoteTooLong`.
 fun a_quote_valid_for_too_long_is_refused() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -179,6 +201,7 @@ fun a_quote_valid_for_too_long_is_refused() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadSignature)]
+/// Changing the amount of a signed quote makes the signature fail. Aborts `EBadSignature`.
 fun a_changed_amount_breaks_the_signature() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -194,6 +217,7 @@ fun a_changed_amount_breaks_the_signature() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadSignature)]
+/// Changing the subscription reference of a signed quote makes the signature fail. Aborts `EBadSignature`.
 fun a_changed_reference_breaks_the_signature() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -209,6 +233,7 @@ fun a_changed_reference_breaks_the_signature() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::ECoinNotAccepted)]
+/// A coin type the merchant does not accept is refused. Aborts `ECoinNotAccepted`.
 fun a_coin_type_not_accepted_is_refused() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -224,6 +249,7 @@ fun a_coin_type_not_accepted_is_refused() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBelowMinimum)]
+/// A validly signed quote below the merchant's on-chain minimum per unit is refused: a leaked quote key cannot sell below it. Aborts `EBelowMinimum`.
 fun a_quote_below_the_minimum_is_refused_even_if_signed() {
     let (mut s, clock) = setup();
     s.next_tx(OWNER);
@@ -240,6 +266,7 @@ fun a_quote_below_the_minimum_is_refused_even_if_signed() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EInsufficientPayment)]
+/// A coin worth less than the quoted amount is refused. Aborts `EInsufficientPayment`.
 fun too_small_a_coin_is_refused() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -248,6 +275,7 @@ fun too_small_a_coin_is_refused() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::ETooFarAhead)]
+/// A payment that would put the ledger further ahead of now than the merchant allows is refused. Aborts `ETooFarAhead`.
 fun the_ledger_cannot_run_too_far_ahead() {
     let (mut s, clock) = setup();
     s.next_tx(OWNER);
@@ -271,6 +299,7 @@ fun the_ledger_cannot_run_too_far_ahead() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EPaused)]
+/// A paused merchant refuses every payment. Aborts `EPaused`.
 fun a_paused_merchant_takes_nothing() {
     let (mut s, clock) = setup();
     s.next_tx(OWNER);
@@ -287,6 +316,7 @@ fun a_paused_merchant_takes_nothing() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadLimits)]
+/// `create_merchant` refuses a `max_units` above the hard ceiling (121 against 120). Aborts `EBadLimits`.
 fun limits_have_a_hard_ceiling() {
     let mut s = ts::begin(OWNER);
     let cap = chain_payments::create_merchant(RECIPIENT, vectors::public_key(), 121, MONTH_MS, s.ctx());
@@ -295,6 +325,7 @@ fun limits_have_a_hard_ceiling() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadKey)]
+/// `create_merchant` refuses a quote key that is not 32 bytes. Aborts `EBadKey`.
 fun a_key_must_be_32_bytes() {
     let mut s = ts::begin(OWNER);
     let cap = chain_payments::create_merchant(RECIPIENT, x"00", 12, MONTH_MS, s.ctx());
@@ -303,6 +334,7 @@ fun a_key_must_be_32_bytes() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadRecipient)]
+/// `create_merchant` refuses the zero address as the recipient. Aborts `EBadRecipient`.
 fun a_merchant_cannot_pay_the_zero_address() {
     let mut s = ts::begin(OWNER);
     let cap = chain_payments::create_merchant(@0x0, vectors::public_key(), 12, MONTH_MS, s.ctx());
@@ -311,6 +343,7 @@ fun a_merchant_cannot_pay_the_zero_address() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadRecipient)]
+/// `propose_recipient` refuses the zero address. Aborts `EBadRecipient`.
 fun the_zero_address_cannot_be_proposed() {
     let (mut s, clock) = setup();
     s.next_tx(OWNER);
@@ -321,6 +354,7 @@ fun the_zero_address_cannot_be_proposed() {
 }
 
 #[test]
+/// A proposed recipient changes nothing until confirmed: the recipient stays the same, and `confirm_recipient` at exactly the delay makes the proposal the recipient.
 fun a_new_recipient_waits_for_the_delay() {
     let (mut s, mut clock) = setup();
     s.next_tx(OWNER);
@@ -340,6 +374,7 @@ fun a_new_recipient_waits_for_the_delay() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::ERecipientNotYetDue)]
+/// Confirming a proposed recipient before the delay has passed is refused. Aborts `ERecipientNotYetDue`.
 fun a_new_recipient_cannot_be_confirmed_early() {
     let (mut s, clock) = setup();
     s.next_tx(OWNER);
@@ -355,6 +390,7 @@ fun a_new_recipient_cannot_be_confirmed_early() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EWrongCap)]
+/// A `MerchantCap` of another merchant cannot govern this one. Aborts `EWrongCap`.
 fun another_merchants_cap_has_no_power() {
     let (mut s, clock) = setup();
     s.next_tx(FRIEND);
@@ -371,6 +407,7 @@ fun another_merchants_cap_has_no_power() {
 }
 
 #[test]
+/// Once a quote has expired, anyone may prune its nonce (the merchant forgets it); a nonce in the list that was never used is ignored.
 fun expired_nonces_can_be_pruned_by_anyone() {
     let (mut s, mut clock) = setup();
     s.next_tx(PAYER);
@@ -388,6 +425,7 @@ fun expired_nonces_can_be_pruned_by_anyone() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::ENotExpired)]
+/// A nonce whose quote has not expired cannot be pruned. Aborts `ENotExpired`.
 fun live_nonces_cannot_be_pruned() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -402,6 +440,7 @@ fun live_nonces_cannot_be_pruned() {
 }
 
 #[test]
+/// The read functions report what governance set: recipient, key, pause, minimums, the version, the pending recipient, and the effect of every setter.
 fun reads_and_governance_round_trip() {
     let (mut s, clock) = setup();
     s.next_tx(OWNER);
@@ -435,6 +474,7 @@ fun reads_and_governance_round_trip() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadKey)]
+/// `set_quote_key` refuses a key that is not 32 bytes. Aborts `EBadKey`.
 fun a_rotated_key_must_be_32_bytes() {
     let (mut s, _clock) = setup();
     s.next_tx(OWNER);
@@ -445,6 +485,7 @@ fun a_rotated_key_must_be_32_bytes() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::ENoPendingRecipient)]
+/// `confirm_recipient` with nothing proposed is refused. Aborts `ENoPendingRecipient`.
 fun confirming_without_a_proposal_fails() {
     let (mut s, clock) = setup();
     s.next_tx(OWNER);
@@ -455,6 +496,7 @@ fun confirming_without_a_proposal_fails() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EZeroUnits)]
+/// A payment of zero units is refused. Aborts `EZeroUnits`.
 fun zero_units_are_refused() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -466,6 +508,7 @@ fun zero_units_are_refused() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::ETooManyUnits)]
+/// A payment of more units than the merchant's limit is refused. Aborts `ETooManyUnits`.
 fun more_units_than_the_limit_are_refused() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -477,6 +520,7 @@ fun more_units_than_the_limit_are_refused() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadIdentifier)]
+/// An empty session identifier is refused. Aborts `EBadIdentifier`.
 fun an_empty_session_is_refused() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -488,6 +532,7 @@ fun an_empty_session_is_refused() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EWrongVersion)]
+/// A merchant at another package version refuses payments. Aborts `EWrongVersion`.
 fun an_old_merchant_version_refuses_payments() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -500,6 +545,7 @@ fun an_old_merchant_version_refuses_payments() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EWrongVersion)]
+/// A merchant at another package version refuses governance calls. Aborts `EWrongVersion`.
 fun an_old_merchant_version_refuses_governance() {
     let (mut s, _clock) = setup();
     s.next_tx(OWNER);
@@ -511,6 +557,7 @@ fun an_old_merchant_version_refuses_governance() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadLimits)]
+/// `set_limits` refuses a `max_ahead_ms` above its hard ceiling (121 months against 120). Aborts `EBadLimits`.
 fun set_limits_checks_the_ceiling() {
     let (mut s, _clock) = setup();
     s.next_tx(OWNER);
@@ -521,6 +568,7 @@ fun set_limits_checks_the_ceiling() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadIdentifier)]
+/// A session identifier longer than the bound is refused. Aborts `EBadIdentifier`.
 fun a_too_long_session_is_refused() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -532,6 +580,7 @@ fun a_too_long_session_is_refused() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadIdentifier)]
+/// An empty nonce is refused. Aborts `EBadIdentifier`.
 fun an_empty_nonce_is_refused() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -543,6 +592,7 @@ fun an_empty_nonce_is_refused() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadIdentifier)]
+/// A nonce longer than the bound is refused. Aborts `EBadIdentifier`.
 fun a_too_long_nonce_is_refused() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -554,6 +604,7 @@ fun a_too_long_nonce_is_refused() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadIdentifier)]
+/// A subscription reference longer than the bound is refused. Aborts `EBadIdentifier`.
 fun a_too_long_reference_is_refused() {
     let (mut s, clock) = setup();
     s.next_tx(PAYER);
@@ -565,6 +616,7 @@ fun a_too_long_reference_is_refused() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadLimits)]
+/// A `max_units` of 0 is refused. Aborts `EBadLimits`.
 fun zero_max_units_is_refused() {
     let mut s = ts::begin(OWNER);
     let cap = chain_payments::create_merchant(RECIPIENT, vectors::public_key(), 0, MONTH_MS, s.ctx());
@@ -573,6 +625,7 @@ fun zero_max_units_is_refused() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadLimits)]
+/// A `max_ahead_ms` of 0 is refused. Aborts `EBadLimits`.
 fun zero_max_ahead_is_refused() {
     let mut s = ts::begin(OWNER);
     let cap = chain_payments::create_merchant(RECIPIENT, vectors::public_key(), 12, 0, s.ctx());
@@ -581,6 +634,7 @@ fun zero_max_ahead_is_refused() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EZeroMinimum)]
+/// `set_accepted` with a minimum of 0 is refused: a zero minimum would let a quote key sign a payment of nothing. Aborts `EZeroMinimum`.
 fun a_zero_minimum_is_refused() {
     let (mut s, _clock) = setup();
     s.next_tx(OWNER);
@@ -591,6 +645,7 @@ fun a_zero_minimum_is_refused() {
 }
 
 #[test]
+/// Every governance change emits its own event carrying the old and the new values (accepted coins, the quote key, the recipient proposal and its confirmation).
 fun governance_changes_emit_their_old_and_new_values() {
     let (mut s, mut clock) = setup();
     s.next_tx(OWNER);
@@ -630,6 +685,7 @@ fun governance_changes_emit_their_old_and_new_values() {
 }
 
 #[test]
+/// The platform fee rounds down (5000 at 20 bps is 10; 499 is 0; `u64::MAX` does not overflow), can be set up to its ceiling and to 0, and each change of the fee or the treasury emits `PlatformConfigChanged`.
 fun the_platform_fee_rounds_down_has_a_ceiling_and_its_changes_are_events() {
     let (mut s, clock) = setup();
     s.next_tx(OWNER);
@@ -655,6 +711,7 @@ fun the_platform_fee_rounds_down_has_a_ceiling_and_its_changes_are_events() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EFeeTooHigh)]
+/// `set_platform_fee_bps` above the ceiling is refused. Aborts `EFeeTooHigh`.
 fun the_platform_fee_cannot_exceed_its_ceiling() {
     let (mut s, _clock) = setup();
     s.next_tx(OWNER);
@@ -665,6 +722,7 @@ fun the_platform_fee_cannot_exceed_its_ceiling() {
 }
 
 #[test, expected_failure(abort_code = chain_payments::EBadRecipient)]
+/// `set_platform_treasury` refuses the zero address. Aborts `EBadRecipient`.
 fun the_platform_treasury_is_never_the_zero_address() {
     let (mut s, _clock) = setup();
     s.next_tx(OWNER);
@@ -675,6 +733,7 @@ fun the_platform_treasury_is_never_the_zero_address() {
 }
 
 #[test]
+/// With a fee of 0 the whole amount goes to the recipient and the treasury receives no zero-value coin.
 fun a_zero_fee_sends_the_whole_amount_to_the_merchant() {
     let (mut s, clock) = setup();
     s.next_tx(OWNER);
@@ -700,6 +759,7 @@ fun a_zero_fee_sends_the_whole_amount_to_the_merchant() {
 }
 
 #[test]
+/// Every negative vector (a valid signature with one quote field changed, or truncated) fails verification, while the basic vector itself still verifies.
 fun every_negative_vector_fails_verification() {
     // A valid signature with any one quote field changed, or truncated, never verifies (tests/vectors.json "negative").
     let msgs = vectors::negative_messages();
@@ -715,6 +775,7 @@ fun every_negative_vector_fails_verification() {
 }
 
 #[test]
+/// `cancel_recipient` with nothing proposed changes nothing and emits no event.
 fun cancelling_with_nothing_pending_changes_nothing() {
     let (mut s, clock) = setup();
     s.next_tx(OWNER);

@@ -35,9 +35,11 @@
 # needs EXPECTED_SIGNER (the active address must equal it) and MAINNET_CONFIRM=1. Publishing again over a recorded
 # package needs REPLACE_PUBLISHED=1 (the old record stays in git history). Every signing step prints what it created and,
 # on failure, the command that resumes.
+# Stop on any error, unset variable or failed pipe stage, and run from the repository root so every path below is relative to it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The network is required; the mode is `publish` (the default), `--create-merchant` or `--burn-upgrade-cap`.
 net="${1:?usage: publish.sh localnet|testnet|mainnet [--create-merchant]}"
 mode="${2:-publish}"
 GAS_BUDGET="${GAS_BUDGET:-100000000}"
@@ -68,6 +70,7 @@ fi
 
 [[ -f deployments.json ]] || echo '{}' > deployments.json
 
+# succeeded <json>: true if a transaction's JSON reports a successful execution (the CLI's output shape differs between versions, so both places are read).
 succeeded() { [[ "$(jq -r '.effects.status.status // .effects.V2.status // empty' <<< "$1" 2>/dev/null)" == success ]]; }
 # The id of the one created object of exactly <package>::<module>::<Name> (addresses compared without 0x and leading
 # zeros, so the short and the long form of a type both match; any other package's look-alike does not).
@@ -219,6 +222,7 @@ jq --arg n "$net" --arg m "$merchant" --arg c "$mcap" --arg r "$MERCHANT_RECIPIE
   '.[$n].merchants = ((.[$n].merchants // []) + [{merchantId: $m, merchantCap: $c, recipient: $r}])' deployments.json > "$tmp"
 mv "$tmp" deployments.json
 echo "merchant ${merchant} (cap ${mcap}) on ${net}, recorded in deployments.json"
+# accept <coin type> <min per unit>: `set_accepted` for one coin type on the merchant just created; on failure it prints the command that resumes.
 accept() { # <coin type> <min per unit>
   local res
   res="$(sui client ptb --gas-budget "$GAS_BUDGET" --json \
