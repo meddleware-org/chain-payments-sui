@@ -37,6 +37,10 @@ Commit messages: one short line, no body, no trailer.
 - **`build/`, `traces/` and `.coverage_map.mvcov` are local files** (ignored); `Published.toml` is committed and written by Sui.
 - **The scripts never switch the active Sui env.** They refuse unless it already is the target network, and mainnet needs `MAINNET_CONFIRM=1` and `EXPECTED_SIGNER`.
 
+## Documentation rules (workspace documentation standard, D144)
+
+Every module, struct, function, constant and error code has a `///` doc comment, and line comments say why. `node scripts/check-docs.mjs --report chain-payments-sui` (in the workspace repository) is the gate. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Related
 
 - The audit: [`docs/audit/chain-payments-sui-audit.md`](docs/audit/chain-payments-sui-audit.md); custody: [`CUSTODY.md`](CUSTODY.md); how to propose a change: [`CONTRIBUTING.md`](CONTRIBUTING.md).
