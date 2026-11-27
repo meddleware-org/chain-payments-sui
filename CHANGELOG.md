@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (tooling and tests; no package change)
+## 0.0.3 — 2026-11-27 (documentation, tooling and tests; no package change)
+
+- The package on testnet (`0x610cf31f…6af2`, UpgradeCap burned) is unchanged and is still the release: this source builds to the same bytecode as the commit it was published from (`sui move build`, module hash `2bd7ba14f3bdb803` at both, `sui` 1.81.0, checked 2026-11-27), so no new package was published. A source change would be a fresh package.
 
 - Documentation: every file is annotated line by line and has a header (every declaration of the module, its tests and the generated vector module has a doc comment; the generator writes the vector module's comments); `CONTRIBUTING.md` added; README Development section; CLAUDE.md Gotchas and Related. The README says the platform fee comes out of the quoted amount. The compiled package module is byte-identical.
 
